@@ -22,7 +22,7 @@ export class ViceValue
 		switch (this.type)
 		{
 			case ValueType.Numeric:
-				let chr = (this.bits === 8) ? ` '${String.fromCharCode(this.value)}'` : "";
+				let chr = (this.bits === 8) ? ` '${this.value < 0x20 ? `\\${this.value.toString(16).padStart(2, '0')}`: String.fromCharCode(this.value)}'` : "";
 				return `$${this.value.toString(16).padStart(this.bits / 4, '0')} (${this.value.toString()})${chr}`;
 
 			case ValueType.Flags:
