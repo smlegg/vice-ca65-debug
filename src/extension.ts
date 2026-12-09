@@ -53,6 +53,8 @@ class ViceCa65DebugSession extends LoggingDebugSession
 			response.body.supportsDataBreakpointBytes = true;
 			response.body.supportsGotoTargetsRequest = true;
 			response.body.supportsLogPoints = true;
+			response.body.supportsReadMemoryRequest = true;
+			response.body.supportsWriteMemoryRequest = true;
 		}
 		this.sendResponse(response);
 	}
@@ -671,6 +673,41 @@ class ViceCa65DebugSession extends LoggingDebugSession
 		}
 
 		this.sendResponse(response);
+	}
+
+	protected override async readMemoryRequest(response: DebugProtocol.ReadMemoryResponse, args: DebugProtocol.ReadMemoryArguments, request?: DebugProtocol.Request): Promise<void>
+	{
+		const expr = await parseExpression(args.memoryReference, this.debugInfo, this.vice);
+		const address = expr.value + (args.offset || 0);
+		const readCount = Math.min(args.count, 0x10000 - address);
+		const data = await this.vice?.readMemory(address, args.count);
+		if (data)
+		{
+			response.body = {
+				address: `0x${address.toString(16)}`,
+				data:  Buffer.from(data).toString('base64'),
+				unreadableBytes: (readCount < args.count) ? (args.count - readCount) : undefined
+			};
+			this.sendResponse(response);
+		}
+	}
+
+	protected override async writeMemoryRequest(response: DebugProtocol.WriteMemoryResponse, args: DebugProtocol.WriteMemoryArguments, request?: DebugProtocol.Request): Promise<void>
+	{
+		const expr = await parseExpression(args.memoryReference, this.debugInfo, this.vice);
+		const address = expr.value + (args.offset || 0);
+		const data = Buffer.from(args.data, 'base64');
+		const writeCount = Math.min(data.length, 0x10000 - address);
+		if (args.allowPartial || (writeCount === data.length))
+		{
+			await this.vice?.writeMemory(address, Array.from(new Uint8Array(data)));
+
+			response.body = {
+				offset: args.allowPartial ? 0 : undefined,
+				bytesWritten: args.allowPartial ? writeCount : undefined
+			};
+			this.sendResponse(response);
+		}
 	}
 }
 
