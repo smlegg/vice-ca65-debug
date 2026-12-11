@@ -6,6 +6,7 @@ import { ViceMonitor } from './ViceMonitor.js';
 import { ViceValue  } from './ViceValue.js';
 import { parseExpression, Expression } from './ExpressionParser.js';
 import * as fs from 'fs';
+import { CPUHistoryProvider, ResolvedCPUHistory } from './CPUHistory.js';
 
 interface ViceCa65LaunchRequestArguments extends DebugProtocol.LaunchRequestArguments
 {
@@ -670,6 +671,31 @@ class ViceCa65DebugSession extends LoggingDebugSession
 				}
 				break;
 			}
+
+			case "history":
+			{
+				const history = await this.vice?.cpuHistory(args.count);
+				if (history)
+				{
+					var resolvedHistory: ResolvedCPUHistory[] = [];
+					for (const h of history)
+					{
+						const pc = h.registers.find((r) => r.name === "PC");
+						if (pc)
+						{
+							const location = this.debugInfo?.sourceLocation(pc.value.value);
+							resolvedHistory.push({ location: location, address: pc.value.value, history: h });
+						}
+					}
+
+					response.body = resolvedHistory;
+					response.success = true;
+				} else
+				{
+					response.success = false;
+				}
+				break;
+			}
 		}
 
 		this.sendResponse(response);
@@ -711,7 +737,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 	}
 }
 
-class ViceCa65DebugAdapterFactory implements vscode.DebugAdapterDescriptorFactory
+export class ViceCa65DebugAdapterFactory implements vscode.DebugAdapterDescriptorFactory
 {
 	createDebugAdapterDescriptor(session: vscode.DebugSession, executable: vscode.DebugAdapterExecutable | undefined): vscode.ProviderResult<vscode.DebugAdapterDescriptor>
 	{
@@ -725,6 +751,7 @@ export function activate(context: vscode.ExtensionContext)
 	context.subscriptions.push(vscode.commands.registerCommand("vice-ca65-debug.saveMemory", (arg) => {
 		vscode.debug.activeDebugSession?.customRequest("save", arg);
 	}));
+	context.subscriptions.push(vscode.window.registerWebviewViewProvider('vice-cpu-history', new CPUHistoryProvider(context.extensionUri)));
 }
 
 export function deactivate() {}

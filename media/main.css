@@ -1,0 +1,39 @@
+body {
+	background-color: transparent;
+}
+
+.controls-container {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  width: fit-content;
+  height: fit-content;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.refresh-button {
+	display: block;
+	border: none;
+	margin: 0 auto;
+}
+
+.table-outer {
+	overflow-x: auto;
+	height: calc(100vh - 100px);
+}
+
+thead {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background-color: var(--vscode-sideBar-background);
+}
+
+header {
+	height: 60px;
+}
+
+tr:hover {
+	background: var(--vscode-list-hoverBackground);
+}

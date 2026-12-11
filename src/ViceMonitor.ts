@@ -318,7 +318,7 @@ const CPUHistoryResponsePacket = bin.struct({
 			registerValue: bin.u16(true)
 		}), { length: bin.u16(true) }),
 		cpuClock: bin.u64(true),
-		instruction: bin.list(bin.u16(), { length: bin.u8() })
+		instruction: bin.list(bin.u8(), { length: bin.u8() })
 	}), { length: bin.u32(true) })
 });
 
@@ -344,6 +344,13 @@ interface Register
 	name: string;
 	size: number;
 	ID: number;
+};
+
+export interface CPUHistory
+{
+	registers: NamedViceValue[];
+	cpuClock: number;
+	instruction: number[];
 };
 
 export class ViceMonitor extends EventEmitter
@@ -688,5 +695,28 @@ export class ViceMonitor extends EventEmitter
 		const packetData = new Uint8Array(data);
 		const packetWithData = Buffer.concat([ packet, packetData ]);
 		await this.sendCommand(Command.MemorySet, packetWithData);
+	}
+
+	public async cpuHistory(count: number): Promise<CPUHistory[]>
+	{
+		const responseData = await this.sendCommand(Command.CPUHistory, bin.encode(CPUHistoryCommandPacket, { count: count, memSpace: MemorySpace.MainMemory  }));
+		const response = bin.decode(CPUHistoryResponsePacket, responseData);
+
+		var history: CPUHistory[] = [];
+		for (const h of response.history)
+		{
+			var registerValues: NamedViceValue[] = [];
+			for (const r of h.registers)
+			{
+				if (r.registerID in this.registersByID)
+				{
+					const reg = this.registersByID[r.registerID];
+					registerValues.push({ name: reg.name, value: new ViceValue(r.registerValue, reg.size, reg.name === "FL" ? ValueType.Flags : ValueType.Numeric ) });
+				}
+			}
+			history.push({ registers: registerValues, cpuClock: Number(h.cpuClock), instruction: h.instruction });
+		}
+
+		return history;
 	}
 };

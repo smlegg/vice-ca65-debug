@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="24"
+     height="24"
+     viewBox="0 0 24 24"
+     fill="none">
+
+  <g stroke="currentColor"
+     stroke-width="1.5"
+     stroke-linecap="round"
+     stroke-linejoin="round">
+
+    <!-- CPU pins -->
+    <path d="M9 2v3 M12 2v3 M15 2v3
+             M9 19v3 M12 19v3 M15 19v3
+             M2 9h3 M2 12h3 M2 15h3
+             M19 9h3 M19 12h3 M19 15h3"/>
+
+    <!-- CPU body -->
+    <rect x="5" y="5" width="14" height="14" rx="2"/>
+
+    <!-- CPU core -->
+    <rect x="8" y="8" width="8" height="8" rx="1"/>
+
+    <!-- Historical activity waveform -->
+    <path d="M9 13h1.5l1-3 1.5 5 1-2h1"/>
+  </g>
+</svg>
