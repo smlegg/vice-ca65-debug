@@ -41,7 +41,7 @@ export class CPUHistoryProvider implements vscode.WebviewViewProvider
 				case "refresh":
 				{
 					const configuration = vscode.workspace.getConfiguration('vice-ca65-debug');
-					vscode.debug.activeDebugSession?.customRequest("history", { count: configuration.get('cpuHistory', 65536) }).then(history =>
+					vscode.debug.activeDebugSession?.customRequest("history", { count: configuration.get('cpuHistory', 10000) }).then(history =>
 					{
 						this.history = history;
 						this.view?.webview.postMessage({ type: "history", history: history });

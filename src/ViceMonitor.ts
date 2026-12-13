@@ -541,7 +541,7 @@ export class ViceMonitor extends EventEmitter
 	public async start(program: string)
 	{
 		const configuration = vscode.workspace.getConfiguration('vice-ca65-debug');
-		const cmd = `${configuration.get('viceBinary')} -binarymonitor -binarymonitoraddress 127.0.0.1:6510 -monchislines ${configuration.get('cpuHistory', 65536)} -autostart ${program}`;
+		const cmd = `${configuration.get('viceBinary')} -binarymonitor -binarymonitoraddress 127.0.0.1:6510 -monchislines ${configuration.get('cpuHistory', 10000)} -autostart ${program}`;
 		this.process = exec(cmd, { cwd: path.dirname(program) });
 		this.process.on('close', () =>
 		{
