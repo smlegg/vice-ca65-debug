@@ -39,12 +39,15 @@ export class CPUHistoryProvider implements vscode.WebviewViewProvider
 			switch (data.type)
 			{
 				case "refresh":
-					vscode.debug.activeDebugSession?.customRequest("history", { count: data.count }).then(history =>
+				{
+					const configuration = vscode.workspace.getConfiguration('vice-ca65-debug');
+					vscode.debug.activeDebugSession?.customRequest("history", { count: configuration.get('cpuHistory', 65536) }).then(history =>
 					{
 						this.history = history;
 						this.view?.webview.postMessage({ type: "history", history: history });
 					});
 					break;
+				}
 
 				case "current":
 					this.view?.webview.postMessage({ type: "history", history: this.history });
@@ -92,8 +95,6 @@ export class CPUHistoryProvider implements vscode.WebviewViewProvider
 			</head>
 			<body>
 				<div class="controls-container">
-					<label>History items</label>
-					<input id="historyItems" type="number" min="1" max="100000000" step="1" value="1000" size="6">
 					<button class="refresh-button">Refresh</button>
 				</div>
 				<div id="history" class="table-outer">

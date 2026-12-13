@@ -2,15 +2,6 @@
 	const vscode = acquireVsCodeApi();
 
 	const table = document.getElementById("historyBody");
-	const historyItems = document.getElementById("historyItems");
-
-	let state = vscode.getState();
-	if (!state)
-	{
-		state = { historyCount: 1000 };
-	}
-
-	historyItems.value = state.historyCount;
 
 	vscode.postMessage({ type: "current" });
 
@@ -20,18 +11,14 @@
 		switch (message.type)
 		{
 			case "history":
-			{
-				state.historyCount = historyItems.value;
-				vscode.setState(state);
 				refreshTable(message.history);
 				break;
-			}
 		}
 	});
 
 	document.querySelector(".refresh-button")?.addEventListener("click", () =>
 	{
-		vscode.postMessage({ type: "refresh", count: historyItems.value });
+		vscode.postMessage({ type: "refresh" });
 	});
 
 	table.addEventListener("click", (e) =>

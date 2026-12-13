@@ -23,6 +23,11 @@
         "vice-ca65-debug.viceBinary": {
           "type": "string",
           "description": "Path to VICE binary"
+        },
+        "vice-ca65-debug.cpuHistory": {
+          "type": "integer",
+          "description": "Number of CPU history entries",
+          "default": 65536
         }
       }
     },
