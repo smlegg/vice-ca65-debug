@@ -88,6 +88,8 @@ export class DebugInfo
 	fileLines: number[][] = [];
 	labelsByName: {[name: string]: DebugInfoSymbol} = {};
 	equatesByName: {[name: string]: DebugInfoSymbol} = {};
+	orderedLabels: DebugInfoSymbol[] = [];
+	orderedEquates: DebugInfoSymbol[] = [];
 
 	public constructor(fileName: string)
 	{
@@ -207,13 +209,24 @@ export class DebugInfo
 			{
 				case 'lab':
 					this.labelsByName[fullName] = sym;
+					if (sym.value !== undefined)
+					{
+						this.orderedLabels.push(sym);
+					}
 					break;
 
 				case 'equ':
 					this.equatesByName[fullName] = sym;
+					if (sym.value !== undefined)
+					{
+						this.orderedEquates.push(sym);
+					}
 					break;
 			}
 		}
+
+		this.orderedLabels.sort((a, b) => (a.value ?? 0) - (b.value ?? 0));
+		this.orderedEquates.sort((a, b) => (a.value ?? 0) - (b.value ?? 0));
 	}
 
 	public sourceLocation(addr: number) : SourceLocation | undefined
@@ -281,6 +294,23 @@ export class DebugInfo
 					type: 'literal'
 				};
 			}
+		}
+
+		return undefined;
+	}
+
+	public symbolFromAddress(addr: number): string | undefined
+	{
+		const orderedLabelIndex = lowerBound(0, this.orderedLabels.length, x => (this.orderedLabels[x].value ?? 0) - addr);
+		if (orderedLabelIndex >= 0 && orderedLabelIndex < this.orderedLabels.length && this.orderedLabels[orderedLabelIndex].value === addr)
+		{
+			return this.orderedLabels[orderedLabelIndex].name;
+		}
+
+		const orderedEquateIndex = lowerBound(0, this.orderedEquates.length, x => (this.orderedEquates[x].value ?? 0) - addr);
+		if (orderedEquateIndex >=0 && orderedEquateIndex < this.orderedEquates.length && this.orderedEquates[orderedEquateIndex].value === addr)
+		{
+			return this.orderedEquates[orderedEquateIndex].name;
 		}
 
 		return undefined;

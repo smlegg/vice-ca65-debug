@@ -30,6 +30,11 @@ thead {
   background-color: var(--vscode-sideBar-background);
 }
 
+tr {
+  white-space: pre;
+  tab-size: 60px;
+}
+
 header {
 	height: 60px;
 }

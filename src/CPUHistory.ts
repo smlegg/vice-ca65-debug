@@ -9,6 +9,7 @@ export interface ResolvedCPUHistory
 	location: SourceLocation | undefined;
 	address: number;
 	history: CPUHistory;
+	instruction: string;
 }
 
 export class CPUHistoryProvider implements vscode.WebviewViewProvider
@@ -106,6 +107,7 @@ export class CPUHistoryProvider implements vscode.WebviewViewProvider
 								<th scope="col">X</th>
 								<th scope="col">Y</th>
 								<th scope="col">Flags</th>
+								<th scope="col">Instruction</th>
 							</tr>
 						</thead>
 						<tbody id="historyBody"></tbody>

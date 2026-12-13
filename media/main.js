@@ -78,6 +78,9 @@
 
 			const flags = row.insertCell(6);
 			flags.innerHTML = flagsRegister ? `${flagsRegister.value.value & 0x80 ? 'N' : '-'}${flagsRegister.value.value & 0x40 ? 'V' : '-'}-${flagsRegister.value.value & 0x10 ? 'B' : '-'}${flagsRegister.value.value & 0x08 ? 'D' : '-'}${flagsRegister.value.value & 0x04 ? 'I' : '-'}${flagsRegister.value.value & 0x02 ? 'Z' : '-'}${flagsRegister.value.value & 0x01 ? 'C' : '-'}` : '-';
+
+			const instruction = row.insertCell(7);
+			instruction.innerHTML = h.instruction;
 		}
 
 		if (table.rows.length)
