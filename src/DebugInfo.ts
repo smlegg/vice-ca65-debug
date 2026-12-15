@@ -304,13 +304,17 @@ export class DebugInfo
 		const orderedLabelIndex = lowerBound(0, this.orderedLabels.length, x => (this.orderedLabels[x].value ?? 0) - addr);
 		if (orderedLabelIndex >= 0 && orderedLabelIndex < this.orderedLabels.length && this.orderedLabels[orderedLabelIndex].value === addr)
 		{
-			return this.orderedLabels[orderedLabelIndex].name;
+			const label = this.orderedLabels[orderedLabelIndex];
+			const scope = label.scope ? this.scopes[label.scope] : undefined;
+			return scope && scope.name ? `${scope.name}::${label.name}` : label.name;
 		}
 
 		const orderedEquateIndex = lowerBound(0, this.orderedEquates.length, x => (this.orderedEquates[x].value ?? 0) - addr);
 		if (orderedEquateIndex >=0 && orderedEquateIndex < this.orderedEquates.length && this.orderedEquates[orderedEquateIndex].value === addr)
 		{
-			return this.orderedEquates[orderedEquateIndex].name;
+			const equate = this.orderedEquates[orderedEquateIndex];
+			const scope = equate.scope ? this.scopes[equate.scope] : undefined;
+			return scope && scope.name ? `${scope.name}::${equate.name}` : equate.name;
 		}
 
 		return undefined;
