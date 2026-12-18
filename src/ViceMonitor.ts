@@ -359,6 +359,7 @@ export class ViceMonitor extends EventEmitter
 	client: net.Socket | null = null;
 	connected: boolean = false;
 	running: boolean = false;
+	suppressStoppedResumed: boolean = false;
 	allRegisters: Register[] = [];
 	registersByID: { [id: number]: Register } = {};
 	registersByName: { [name: string]: Register } = {};
@@ -413,6 +414,8 @@ export class ViceMonitor extends EventEmitter
 			this.connected = true;
 			this.running = true;
 			console.info("Connected to binary monitor");
+
+			this.suppressStoppedResumed = true;
 
 			const responseData = await this.sendCommand(Command.RegistersAvailable, bin.encode(RegistersAvailableCommandPacket, { memSpace: 0 }));
 
@@ -507,12 +510,19 @@ export class ViceMonitor extends EventEmitter
 
 						case Response.Stopped:
 							this.running = false;
-							this.emit('stopped');
+							if (!this.suppressStoppedResumed)
+							{
+								this.emit('stopped');
+							}
 							break;
 
 						case Response.Resumed:
 							this.running = true;
-							this.emit('resumed');
+							if (!this.suppressStoppedResumed)
+							{
+								this.emit('resumed');
+							}
+							this.suppressStoppedResumed = false;
 							break;
 
 						default:
@@ -554,6 +564,22 @@ export class ViceMonitor extends EventEmitter
 		});
 	}
 
+	async resumeAfter(func: () => Promise<any>): Promise<any>
+	{
+		const wasRunning = this.running;
+		if (wasRunning)
+		{
+			this.suppressStoppedResumed = true;
+			this.running = false;
+		}
+		const result = func();
+		if (wasRunning && !this.running)
+		{
+			await this.sendCommand(Command.Exit);
+		}
+		return result;
+	}
+
 	public async restart(program: string)
 	{
 		await this.sendCommand(Command.Autostart, bin.encode(AutostartCommandPacket, { runAfterLoading: true, fileIndex: 0, fileName: program }));
@@ -586,49 +612,55 @@ export class ViceMonitor extends EventEmitter
 
 	public async setBreakpoint(address: number, size: number, type: 'read' | 'write' | 'readWrite' | 'exec', condition: string | undefined = undefined): Promise<number | undefined>
 	{
-		//console.log(`SETTING CHECKPOINT AT ${address}`);
+		return this.resumeAfter(async () =>
+		{
+			//console.log(`SETTING CHECKPOINT AT ${address}`);
 
-		let cpuOperation = CPUOperation.Exec;
-		switch (type)
-		{
-			case 'read': cpuOperation = CPUOperation.Load; break;
-			case 'write': cpuOperation = CPUOperation.Store; break;
-			case 'readWrite': cpuOperation = CPUOperation.Load | CPUOperation.Store; break;
-			case 'exec': cpuOperation = CPUOperation.Exec; break;
-		}
-
-		const responseData = await this.sendCommand(Command.CheckpointSet, bin.encode(CheckpointSetCommandPacket,
-		{
-			startAddress: address,
-			endAddress: address + size - 1,
-			stopWhenHit: true,
-			enabled: true,
-			cpuOperation: cpuOperation,
-			temporary: false,
-			memSpace: MemorySpace.MainMemory,
-		}));
-		const response = bin.decode(CheckpointResponsePacket, responseData);
-		if (condition)
-		{
-			try
+			let cpuOperation = CPUOperation.Exec;
+			switch (type)
 			{
-				await this.sendCommand(Command.ConditionSet, bin.encode(ConditionSetCommandPacket, { checkpoint: response.checkpoint, expression: condition }));
-			} catch (error)
-			{
-				console.error(`failed to set condition: ${error}`);
-
-				await this.removeBreakpoint(response.checkpoint);
-				return undefined;
+				case 'read': cpuOperation = CPUOperation.Load; break;
+				case 'write': cpuOperation = CPUOperation.Store; break;
+				case 'readWrite': cpuOperation = CPUOperation.Load | CPUOperation.Store; break;
+				case 'exec': cpuOperation = CPUOperation.Exec; break;
 			}
-		}
 
-		//console.log(`SET CHECKPOINT ${response.checkpoint} at ${response.startAddress}`);
-		return response.checkpoint;
+			const responseData = await this.sendCommand(Command.CheckpointSet, bin.encode(CheckpointSetCommandPacket,
+			{
+				startAddress: address,
+				endAddress: address + size - 1,
+				stopWhenHit: true,
+				enabled: true,
+				cpuOperation: cpuOperation,
+				temporary: false,
+				memSpace: MemorySpace.MainMemory,
+			}));
+			const response = bin.decode(CheckpointResponsePacket, responseData);
+			if (condition)
+			{
+				try
+				{
+					await this.sendCommand(Command.ConditionSet, bin.encode(ConditionSetCommandPacket, { checkpoint: response.checkpoint, expression: condition }));
+				} catch (error)
+				{
+					console.error(`failed to set condition: ${error}`);
+
+					await this.removeBreakpoint(response.checkpoint);
+					return undefined;
+				}
+			}
+
+			//console.log(`SET CHECKPOINT ${response.checkpoint} at ${response.startAddress}`);
+			return response.checkpoint;
+		});
 	}
 
 	public async removeBreakpoint(breakpointID: number)
 	{
-		await this.sendCommand(Command.CheckpointDelete, bin.encode(CheckpointDeleteCommandPacket, { checkpoint: breakpointID }));
+		this.resumeAfter(async () =>
+		{
+			await this.sendCommand(Command.CheckpointDelete, bin.encode(CheckpointDeleteCommandPacket, { checkpoint: breakpointID }));
+		});
 	}
 
 	public pc(): number
@@ -684,39 +716,48 @@ export class ViceMonitor extends EventEmitter
 
 	public async readMemory(address: number, size: number): Promise<number[]>
 	{
-		const responseData = await this.sendCommand(Command.MemoryGet, bin.encode(MemoryGetCommandPacket, { sideEffects: false, startAddress: address, endAddress: address + size - 1, memSpace: MemorySpace.MainMemory, bankID: 0 }));
-		const response = bin.decode(MemoryGetResponsePacket, responseData);
-		return response.memory;
+		return this.resumeAfter(async () =>
+		{
+			const responseData = await this.sendCommand(Command.MemoryGet, bin.encode(MemoryGetCommandPacket, { sideEffects: false, startAddress: address, endAddress: address + size - 1, memSpace: MemorySpace.MainMemory, bankID: 0 }));
+			const response = bin.decode(MemoryGetResponsePacket, responseData);
+			return response.memory;
+		});
 	}
 
 	public async writeMemory(address: number, data: number[])
 	{
-		const packet = bin.encode(MemorySetCommandPacket, { sideEffects: false, startAddress: address, endAddress: address + data.length - 1, memorySpace: MemorySpace.MainMemory, bankID: 0 });
-		const packetData = new Uint8Array(data);
-		const packetWithData = Buffer.concat([ packet, packetData ]);
-		await this.sendCommand(Command.MemorySet, packetWithData);
+		return this.resumeAfter(async () =>
+		{
+			const packet = bin.encode(MemorySetCommandPacket, { sideEffects: false, startAddress: address, endAddress: address + data.length - 1, memorySpace: MemorySpace.MainMemory, bankID: 0 });
+			const packetData = new Uint8Array(data);
+			const packetWithData = Buffer.concat([ packet, packetData ]);
+			await this.sendCommand(Command.MemorySet, packetWithData);
+		});
 	}
 
 	public async cpuHistory(count: number): Promise<CPUHistory[]>
 	{
-		const responseData = await this.sendCommand(Command.CPUHistory, bin.encode(CPUHistoryCommandPacket, { count: count, memSpace: MemorySpace.MainMemory  }));
-		const response = bin.decode(CPUHistoryResponsePacket, responseData);
-
-		var history: CPUHistory[] = [];
-		for (const h of response.history)
+		return this.resumeAfter(async () =>
 		{
-			var registerValues: NamedViceValue[] = [];
-			for (const r of h.registers)
-			{
-				if (r.registerID in this.registersByID)
-				{
-					const reg = this.registersByID[r.registerID];
-					registerValues.push({ name: reg.name, value: new ViceValue(r.registerValue, reg.size, reg.name === "FL" ? ValueType.Flags : ValueType.Numeric ) });
-				}
-			}
-			history.push({ registers: registerValues, cpuClock: Number(h.cpuClock), instruction: h.instruction });
-		}
+			const responseData = await this.sendCommand(Command.CPUHistory, bin.encode(CPUHistoryCommandPacket, { count: count, memSpace: MemorySpace.MainMemory  }));
+			const response = bin.decode(CPUHistoryResponsePacket, responseData);
 
-		return history;
+			var history: CPUHistory[] = [];
+			for (const h of response.history)
+			{
+				var registerValues: NamedViceValue[] = [];
+				for (const r of h.registers)
+				{
+					if (r.registerID in this.registersByID)
+					{
+						const reg = this.registersByID[r.registerID];
+						registerValues.push({ name: reg.name, value: new ViceValue(r.registerValue, reg.size, reg.name === "FL" ? ValueType.Flags : ValueType.Numeric ) });
+					}
+				}
+				history.push({ registers: registerValues, cpuClock: Number(h.cpuClock), instruction: h.instruction });
+			}
+
+			return history;
+		});
 	}
 };

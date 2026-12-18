@@ -319,7 +319,6 @@ class ViceCa65DebugSession extends LoggingDebugSession
 	{
 		if (args.breakpoints && args.source.path)
 		{
-			const wasRunning = this.vice?.isRunning();
 			const source = args.source.path;
 			if (source in this.breakpointsBySource)
 			{
@@ -372,11 +371,6 @@ class ViceCa65DebugSession extends LoggingDebugSession
 
 				response.body.breakpoints.push(responseBreakpoint);
 			}
-
-			if (wasRunning)
-			{
-				await this.vice?.resume();
-			}
 		}
 
 		this.sendResponse(response);
@@ -386,8 +380,6 @@ class ViceCa65DebugSession extends LoggingDebugSession
 	{
 		if (args.breakpoints)
 		{
-			const wasRunning = this.vice?.isRunning();
-
 			for (const breakpointID of this.dataBreakpoints)
 			{
 				this.vice?.removeBreakpoint(breakpointID);
@@ -437,12 +429,6 @@ class ViceCa65DebugSession extends LoggingDebugSession
 					responseBreakpoint.reason = 'failed';
 				}
 			}
-
-			if (wasRunning)
-			{
-				await this.vice?.resume();
-			}
-
 		}
 
 		this.sendResponse(response);
