@@ -686,7 +686,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 						const pc = h.registers.find((r) => r.name === "PC");
 						if (pc)
 						{
-							const disassembly = this.vice ? await disassemble(pc.value.value, 1, 0, this.vice, this.debugInfo) : undefined;
+							const disassembly = this.vice ? await disassemble(pc.value.value, 1, 0, this.vice, this.debugInfo, false) : undefined;
 							const location = this.debugInfo?.sourceLocation(pc.value.value);
 							resolvedHistory.push(
 							{
@@ -752,18 +752,19 @@ class ViceCa65DebugSession extends LoggingDebugSession
 		{
 			const expr = await parseExpression(args.memoryReference, this.debugInfo, this.vice);
 			const address = expr.value + (args.offset || 0);
-			const instructions = await disassemble(address, args.instructionCount, args.instructionOffset ?? 0, this.vice, args.resolveSymbols ? this.debugInfo : null);
+			const instructions = await disassemble(address, args.instructionCount, args.instructionOffset ?? 0, this.vice, args.resolveSymbols ? this.debugInfo : null, args.resolveSymbols ?? false);
 
 			for (const i of instructions)
 			{
 				const sourceLocation = this.debugInfo?.sourceLocation(Number(i.address));
 				if (sourceLocation)
 				{
-					const name = `${sourceLocation.fileName}, line ${sourceLocation.line}`;
+					var fileName = sourceLocation.fileName.replace(/^.*[\\/]/, '');
 					i.location = {
-						name: sourceLocation.fileName,
+						name: fileName,
 						path: this.convertDebuggerPathToClient(sourceLocation.fileName)
 					};
+					i.line = sourceLocation.line;
 				}
 			}
 

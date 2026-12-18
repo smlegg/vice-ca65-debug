@@ -3,6 +3,7 @@ import { DebugProtocol } from '@vscode/debugprotocol';
 import { ViceMonitor } from './ViceMonitor.js';
 import { DebugInfo } from './DebugInfo.js';
 import { start } from 'repl';
+import { bool } from '@lickle/bin';
 
 enum AddressingMode
 {
@@ -354,7 +355,7 @@ function nextInstruction(offset: number, data: number[]): number | undefined
 	return (nextNextOffset <= data.length) ? nextOffset : undefined;
 }
 
-function seekForward(startOffset: number, count: number, data: number[]): [number, number]
+function seekForward(startOffset: number, count: number, data: number[]): [offset: number, count: number]
 {
 	var currentOffset = startOffset;
 	for (var i = 0; i < count; i++)
@@ -369,60 +370,67 @@ function seekForward(startOffset: number, count: number, data: number[]): [numbe
 	return [currentOffset, count];
 }
 
-function seekBackward(startOffset: number, count: number, data: number[]): [number, number]
+function seekBackward(startOffset: number, offsetToAddress: number, count: number, anchorLabelIndex: number | undefined, debugInfo: DebugInfo | null, data: number[]): [offset: number, count: number, nextLabel: number | undefined]
 {
 	const minSearchOffset = Math.max(0, startOffset - ((count + 1) * LARGEST_INSTRUCTION_SIZE));
-	var validStartOffsets: {[offset: number]: number} = {};
-	var bestStartOffset = startOffset;
-	var bestDistance = 0;
+	const anchorLabelAddress = (anchorLabelIndex !== undefined) ? debugInfo?.labelAddressByIndex(anchorLabelIndex) : undefined;
+	const anchorLabelOffset = (anchorLabelAddress !== undefined) ? anchorLabelAddress - offsetToAddress : undefined;
 
-	for (var searchOffset = startOffset - 1; searchOffset >= minSearchOffset; searchOffset--)
+	var instructionStart: [offset: number, nextLabel: number | undefined][] = [];
+
+	var searchOffset = ((anchorLabelOffset !== undefined) && (anchorLabelOffset < minSearchOffset)) ? anchorLabelOffset : minSearchOffset;
+	var nextLabelIndex = anchorLabelIndex ? debugInfo?.nextLabelIndex(anchorLabelIndex) : undefined;
+	var nextLabelOffset = nextLabelIndex ? ((debugInfo?.labelAddressByIndex(nextLabelIndex) ?? 0) - offsetToAddress)  : undefined;
+
+	while (searchOffset < startOffset)
 	{
-		const nextOffset = nextInstruction(searchOffset, data);
-		if (nextOffset)
+		const op = data[searchOffset];
+		const opcode = OPCODES[op];
+		const instructionSize = 1 + OPERAND_SIZE[opcode.addressingMode];
+		const nextOffset = searchOffset + instructionSize;
+		const beforeStart = searchOffset <= startOffset;
+		const nextRealignmentOffset = beforeStart ? ((nextLabelOffset !== undefined) ? Math.min(nextLabelOffset, startOffset) : startOffset) : nextLabelOffset;
+
+		if ((searchOffset !== nextRealignmentOffset) && (nextRealignmentOffset !== undefined) && (nextOffset > nextRealignmentOffset))
 		{
-			var distance: number | undefined = undefined;
-
-			if (nextOffset in validStartOffsets)
+			instructionStart.push([ searchOffset, nextLabelIndex ]);
+			searchOffset++;
+		} else
+		{
+			while ((nextLabelIndex !== undefined) && (searchOffset === nextLabelOffset))
 			{
-				distance = validStartOffsets[nextOffset] + 1;
-			} else if (nextOffset === startOffset)
-			{
-				distance = 1;
+				nextLabelIndex = debugInfo?.nextLabelIndex(nextLabelIndex);
+				nextLabelOffset = (nextLabelIndex !== undefined) ? ((debugInfo?.labelAddressByIndex(nextLabelIndex) ?? 0) - offsetToAddress) : undefined;
 			}
 
-			if (distance !== undefined)
-			{
-				validStartOffsets[searchOffset] = distance;
-
-				if ((distance < count) && ((distance > bestDistance) || ((distance === bestDistance) && (searchOffset < bestStartOffset))))
-				{
-					bestStartOffset = searchOffset;
-					bestDistance = distance;
-				}
-			}
+			instructionStart.push([ searchOffset, nextLabelIndex ]);
+			searchOffset += instructionSize;
 		}
 	}
 
-	return [bestStartOffset, bestDistance];
+	const resultCount = Math.min(instructionStart.length, count);
+	const resultInstructionStart = instructionStart[instructionStart.length - resultCount];
+	return [resultInstructionStart[0], resultCount, resultInstructionStart[1]];
 }
 
-export async function disassemble(address: number, count: number, instructionOffset: number, monitor: ViceMonitor, debugInfo: DebugInfo | null): Promise<DebugProtocol.DisassembledInstruction[]>
+export async function disassemble(address: number, count: number, instructionOffset: number, monitor: ViceMonitor, debugInfo: DebugInfo | null, resolveSymbols: boolean): Promise<DebugProtocol.DisassembledInstruction[]>
 {
-	const readStartAddress = Math.max(0, (instructionOffset < 0) ? (address + ((instructionOffset - 1) * LARGEST_INSTRUCTION_SIZE)) : address);
+	const initialStartAddress = Math.max(0, (instructionOffset < 0) ? (address + ((instructionOffset - 1) * LARGEST_INSTRUCTION_SIZE)) : address);
+	const anchorLabelIndex = (instructionOffset < 0) ? debugInfo?.closestLabelIndex(initialStartAddress) : undefined;
+	const anchorLabelAddress = (anchorLabelIndex !== undefined) ? debugInfo?.labelAddressByIndex(anchorLabelIndex) : undefined;
+	const anchorLabelName = (anchorLabelIndex !== undefined) ? debugInfo?.labelNameByIndex(anchorLabelIndex) : undefined;
+
+	const readStartAddress = anchorLabelAddress ?? initialStartAddress;
 	const readEndAddress = Math.min(0x10000, Math.max(address + LARGEST_INSTRUCTION_SIZE, readStartAddress + (count * LARGEST_INSTRUCTION_SIZE)));
 	const sizeToRead = readEndAddress - readStartAddress;
 	const data = await monitor.readMemory(readStartAddress, sizeToRead);
 
-	const addressOffset = address - readStartAddress;
+	var offset = address - readStartAddress;
 
-	var offset = addressOffset;
-	var invalidByteCount = 0;
-	var disassembleCount = count;
-
+	var nextLabelIndex: number | undefined = undefined;
 	if (instructionOffset > 0)
 	{
-		const [seekOffset, offsetCount] = seekForward(addressOffset, instructionOffset, data);
+		const [seekOffset, offsetCount] = seekForward(offset, instructionOffset, data);
 		if (offsetCount < instructionOffset)
 		{
 			return [];
@@ -431,132 +439,143 @@ export async function disassemble(address: number, count: number, instructionOff
 		offset = seekOffset;
 	} else if (instructionOffset < 0)
 	{
-		const [seekOffset, offsetCount] = seekBackward(addressOffset, -instructionOffset, data);
-
-		offset = seekOffset;
+		const [seekOffset, offsetCount, seekLabelIndex] = seekBackward(offset, readStartAddress, -instructionOffset, anchorLabelIndex, debugInfo, data);
 		if (offsetCount < -instructionOffset)
 		{
-			invalidByteCount = (-instructionOffset) - offsetCount;
-			offset -= invalidByteCount;
-			disassembleCount -= invalidByteCount;
+			return [];
 		}
+
+		offset = seekOffset;
+		nextLabelIndex = seekLabelIndex;
 	}
+
+	var nextLabelOffset = (nextLabelIndex !== undefined) ? ((debugInfo?.labelAddressByIndex(nextLabelIndex) ?? 0) - readStartAddress) : undefined;
+	var addressOffset = address - readStartAddress;
 
 	var disassembled: DebugProtocol.DisassembledInstruction[] = [];
-
-	for (var i = 0; i < invalidByteCount; i++)
-	{
-		const byte = data[offset];
-
-		disassembled.push({
-			address: `0x${(readStartAddress + offset).toString(16)}`,
-			instructionBytes: `${byte.toString(16).padStart(2, '0')}`,
-			instruction: "???"
-		});
-
-		offset += 1;
-	}
-
-	for (var i = 0; i < disassembleCount; i++)
+	for (var i = 0; i < count; i++)
 	{
 		const op = data[offset];
 		const opcode = OPCODES[op];
 		const instructionSize = 1 + OPERAND_SIZE[opcode.addressingMode];
+		const nextOffset = offset + instructionSize;
+		const beforeAddress = offset <= addressOffset;
+		const nextRealignmentOffset = beforeAddress ? ((nextLabelOffset !== undefined) ? Math.min(nextLabelOffset, addressOffset) : addressOffset) : nextLabelOffset;
 
-		if ((offset + instructionSize) > data.length)
+		if (nextOffset > data.length)
 		{
 			break;
 		}
 
-		var operand: string | undefined = undefined;
-
-		switch (opcode.addressingMode)
+		if ((offset !== nextRealignmentOffset) && (nextRealignmentOffset !== undefined) && (nextOffset > nextRealignmentOffset))
 		{
-			case AddressingMode.Implied:
-				break;
+			disassembled.push({
+				address: `0x${(readStartAddress + offset).toString(16)}`,
+				instructionBytes: Buffer.from(data.slice(offset, offset + 1)).toString("hex"),
+				instruction: "???",
+				presentationHint: "invalid"
+			});
+			offset++;
+		} else
+		{
+			var operand: string | undefined = undefined;
 
-			case AddressingMode.Immediate:
-				operand = `#$${data[offset + 1].toString(16).padStart(2, '0')}`;
-				break;
-
-			case AddressingMode.Absolute:
+			switch (opcode.addressingMode)
 			{
-				const operandAddress = data[offset + 1] | (data[offset + 2] << 8);
-				operand = addressToString(operandAddress, 16, debugInfo);
-				break;
+				case AddressingMode.Implied:
+					break;
+
+				case AddressingMode.Immediate:
+					operand = `#$${data[offset + 1].toString(16).padStart(2, '0')}`;
+					break;
+
+				case AddressingMode.Absolute:
+				{
+					const operandAddress = data[offset + 1] | (data[offset + 2] << 8);
+					operand = addressToString(operandAddress, 16, debugInfo);
+					break;
+				}
+
+				case AddressingMode.ZeroPage:
+				{
+					const operandAddress = data[offset + 1];
+					operand = addressToString(operandAddress, 8, debugInfo);
+					break;
+				}
+
+				case AddressingMode.AbsoluteX:
+				{
+					const operandAddress = data[offset + 1] | (data[offset + 2] << 8);
+					operand = `${addressToString(operandAddress, 16, debugInfo)},x`;
+					break;
+				}
+
+				case AddressingMode.AbsoluteY:
+				{
+					const operandAddress = data[offset + 1] | (data[offset + 2] << 8);
+					operand = `${addressToString(operandAddress, 16, debugInfo)},y`;
+					break;
+				}
+
+				case AddressingMode.ZeroPageX:
+				{
+					const operandAddress = data[offset + 1];
+					operand = `${addressToString(operandAddress, 8, debugInfo)},x`;
+					break;
+				}
+
+				case AddressingMode.ZeroPageY:
+				{
+					const operandAddress = data[offset + 1];
+					operand = `${addressToString(operandAddress, 8, debugInfo)},y`;
+					break;
+				}
+
+				case AddressingMode.Indirect:
+				{
+					const operandAddress = data[offset + 1] | (data[offset + 2] << 8);
+					operand = `(${addressToString(operandAddress, 16, debugInfo)})`;
+					break;
+				}
+
+				case AddressingMode.IndirectX:
+				{
+					const operandAddress = data[offset + 1];
+					operand = `(${addressToString(operandAddress, 8, debugInfo)},x)`;
+					break;
+				}
+
+				case AddressingMode.IndirectY:
+				{
+					const operandAddress = data[offset + 1];
+					operand = `(${addressToString(operandAddress, 8, debugInfo)}),y`;
+					break;
+				}
+
+				case AddressingMode.Relative:
+				{
+					const operandAddress = readStartAddress + offset + ((data[offset + 1] << 24) >> 24);
+					operand = `$${operandAddress.toString(16).padStart(4, '0')}`;
+					break;
+				}
 			}
 
-			case AddressingMode.ZeroPage:
+			disassembled.push({
+				address: `0x${(readStartAddress + offset).toString(16)}`,
+				instructionBytes: Buffer.from(data.slice(offset, offset + 1 + OPERAND_SIZE[opcode.addressingMode])).toString("hex"),
+				instruction: operand ? `${opcode.name} ${operand}` : opcode.name,
+				symbol: (resolveSymbols && (nextLabelIndex !== undefined) && (offset === nextLabelOffset)) ? debugInfo?.labelNameByIndex(nextLabelIndex) : undefined,
+				presentationHint: "normal"
+			});
+
+			while ((nextLabelIndex !== undefined) && (offset === nextLabelOffset))
 			{
-				const operandAddress = data[offset + 1];
-				operand = addressToString(operandAddress, 8, debugInfo);
-				break;
+				nextLabelIndex = debugInfo?.nextLabelIndex(nextLabelIndex);
+				nextLabelOffset = (nextLabelIndex !== undefined) ? ((debugInfo?.labelAddressByIndex(nextLabelIndex) ?? 0) - readStartAddress) : undefined;
 			}
 
-			case AddressingMode.AbsoluteX:
-			{
-				const operandAddress = data[offset + 1] | (data[offset + 2] << 8);
-				operand = `${addressToString(operandAddress, 16, debugInfo)},x`;
-				break;
-			}
-
-			case AddressingMode.AbsoluteY:
-			{
-				const operandAddress = data[offset + 1] | (data[offset + 2] << 8);
-				operand = `${addressToString(operandAddress, 16, debugInfo)},y`;
-				break;
-			}
-
-			case AddressingMode.ZeroPageX:
-			{
-				const operandAddress = data[offset + 1];
-				operand = `${addressToString(operandAddress, 8, debugInfo)},x`;
-				break;
-			}
-
-			case AddressingMode.ZeroPageY:
-			{
-				const operandAddress = data[offset + 1];
-				operand = `${addressToString(operandAddress, 8, debugInfo)},y`;
-				break;
-			}
-
-			case AddressingMode.Indirect:
-			{
-				const operandAddress = data[offset + 1] | (data[offset + 2] << 8);
-				operand = `(${addressToString(operandAddress, 16, debugInfo)})`;
-				break;
-			}
-
-			case AddressingMode.IndirectX:
-			{
-				const operandAddress = data[offset + 1];
-				operand = `(${addressToString(operandAddress, 8, debugInfo)},x)`;
-				break;
-			}
-
-			case AddressingMode.IndirectY:
-			{
-				const operandAddress = data[offset + 1];
-				operand = `(${addressToString(operandAddress, 8, debugInfo)}),y`;
-				break;
-			}
-
-			case AddressingMode.Relative:
-			{
-				const operandAddress = readStartAddress + offset + ((data[offset + 1] << 24) >> 24);
-				operand = `$${operandAddress.toString(16).padStart(4, '0')}`;
-				break;
-			}
+			offset = nextOffset;
 		}
-
-		disassembled.push({
-			address: `0x${(readStartAddress + offset).toString(16)}`,
-			instructionBytes: Buffer.from(data.slice(offset, offset + 1 + OPERAND_SIZE[opcode.addressingMode])).toString("hex"),
-			instruction: operand ? `${opcode.name} ${operand}` : opcode.name
-		});
-
-		offset += instructionSize;
 	}
 
 	return disassembled;

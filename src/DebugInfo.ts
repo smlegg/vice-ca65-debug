@@ -319,4 +319,38 @@ export class DebugInfo
 
 		return undefined;
 	}
+
+	public closestLabelIndex(addr: number): number | undefined
+	{
+		var orderedLabelIndex = lowerBound(0, this.orderedLabels.length, x => (this.orderedLabels[x].value ?? 0) - addr);
+		while (orderedLabelIndex >= 0 && ((orderedLabelIndex >= this.orderedLabels.length) || (this.orderedLabels[orderedLabelIndex].value === undefined) || ((this.orderedLabels[orderedLabelIndex].value ?? 0) > addr)))
+		{
+			orderedLabelIndex--;
+		}
+
+		return (orderedLabelIndex < 0) ? undefined : orderedLabelIndex;
+	}
+
+	public nextLabelIndex(index: number): number | undefined
+	{
+		index++;
+		while ((index < this.orderedLabels.length) && (this.orderedLabels[index].value === undefined))
+		{
+			index++;
+		}
+		return (index < this.orderedLabels.length) ? index : undefined;
+	}
+
+
+	public labelAddressByIndex(index: number): number | undefined
+	{
+		return this.orderedLabels[index].value;
+	}
+
+	public labelNameByIndex(index : number): string
+	{
+		const label = this.orderedLabels[index];
+		const scope = label.scope ? this.scopes[label.scope] : undefined;
+		return (scope && scope.name) ? `${scope.name}::${label.name}` : label.name;
+	}
 }
