@@ -525,6 +525,11 @@ export class ViceMonitor extends EventEmitter
 							this.suppressStoppedResumed = false;
 							break;
 
+						case Response.JAM:
+							this.running = false;
+							this.emit('jammed');
+							break;
+
 						default:
 							console.error(`Unexpected non-response packet type ${header.responseType}`);
 							break;
@@ -551,7 +556,7 @@ export class ViceMonitor extends EventEmitter
 	public async start(program: string)
 	{
 		const configuration = vscode.workspace.getConfiguration('vice-ca65-debug');
-		const cmd = `${configuration.get('viceBinary')} -binarymonitor -binarymonitoraddress 127.0.0.1:6510 -monchislines ${configuration.get('cpuHistory', 10000)} -autostart ${program}`;
+		const cmd = `${configuration.get('viceBinary')} -binarymonitor -binarymonitoraddress 127.0.0.1:6510 -jamaction 0 -monchislines ${configuration.get('cpuHistory', 10000)} -autostart ${program}`;
 		this.process = exec(cmd, { cwd: path.dirname(program) });
 		this.process.on('close', () =>
 		{

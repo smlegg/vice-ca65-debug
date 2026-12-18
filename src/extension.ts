@@ -132,6 +132,10 @@ class ViceCa65DebugSession extends LoggingDebugSession
 		{
 			this.sendEvent(new ContinuedEvent(1));
 		});
+		this.vice.on('jammed', () =>
+		{
+			this.sendEvent(new StoppedEvent("exception", 1));
+		});
 
 		await this.vice.start(args.program);
 
