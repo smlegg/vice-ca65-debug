@@ -419,8 +419,6 @@ export class ViceMonitor extends EventEmitter
 
 			const responseData = await this.sendCommand(Command.RegistersAvailable, bin.encode(RegistersAvailableCommandPacket, { memSpace: 0 }));
 
-			//console.log("Got registers available response");
-
 			const response = bin.decode(RegistersAvailableResponsePacket, responseData);
 			for (const r of response.registers)
 			{
@@ -430,15 +428,9 @@ export class ViceMonitor extends EventEmitter
 				this.registersByName[register.name] = register;
 			}
 			await this.sendCommand(Command.Exit);
-
-			//console.log("Resolving connect");
-
 			resolve();
 		});
 		this.client.on('data', async (data: Buffer<ArrayBuffer>) => {
-
-			//console.log(`RECEIVED ${data.length} BYTES (CURRENT: ${this.dataIn?.length})`);
-
 			if (this.dataIn && this.dataIn.length)
 			{
 				this.dataIn = Buffer.concat([this.dataIn, data]);
@@ -465,22 +457,16 @@ export class ViceMonitor extends EventEmitter
 					break;
 				}
 
-				//console.log(`REQUEST ${this.currentHeader.requestID} TYPE ${this.currentHeader.responseType} LENGTH ${this.currentHeader.length} (HAVE ${this.dataIn.length})`);
-
 				const header = this.currentHeader;
 				this.currentHeader = undefined;
 
 				const packetData = this.dataIn.subarray(0, header.length);
 				this.dataIn = this.dataIn.subarray(header.length);
 
-				//console.log(`NOW HAVE ${this.dataIn.length}`);
-
 				if (header.requestID !== 0xffffffff)
 				{
 					if (header.requestID in this.responseCallback)
 					{
-						//console.log(`HAVE HANDLER`);
-
 						this.responseCallback[header.requestID](header, packetData);
 						delete this.responseCallback[header.requestID];
 					} else
@@ -489,12 +475,9 @@ export class ViceMonitor extends EventEmitter
 					}
 				} else
 				{
-					//console.log(`NO HANDLER`);
-
 					switch (header.responseType)
 					{
 						case Response.Register:
-							//console.log("REGS");
 							this.updateCurrentRegisters(packetData);
 							break;
 
@@ -542,7 +525,6 @@ export class ViceMonitor extends EventEmitter
 			{
 				setTimeout(() =>
 				{
-					//console.log("Retrying connect...");
 					this.client?.connect(6510, '127.0.0.1');
 				}, 500);
 			} else
@@ -619,8 +601,6 @@ export class ViceMonitor extends EventEmitter
 	{
 		return this.resumeAfter(async () =>
 		{
-			//console.log(`SETTING CHECKPOINT AT ${address}`);
-
 			let cpuOperation = CPUOperation.Exec;
 			switch (type)
 			{
@@ -655,7 +635,6 @@ export class ViceMonitor extends EventEmitter
 				}
 			}
 
-			//console.log(`SET CHECKPOINT ${response.checkpoint} at ${response.startAddress}`);
 			return response.checkpoint;
 		});
 	}
