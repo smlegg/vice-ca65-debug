@@ -107,7 +107,6 @@ class ViceCa65DebugSession extends LoggingDebugSession
 				message += "\n";
 
 				this.sendEvent(new OutputEvent(message, "console"));
-				this.vice?.resume();
 			} else
 			{
 				this.sendEvent(new StoppedEvent("breakpoint", 1));
@@ -352,7 +351,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 				const address = this.debugInfo?.address({ fileName: source, line: breakpoint.line });
 				if (address)
 				{
-					const breakpointID = await this.vice?.setBreakpoint(address, 1, 'exec', breakpoint.condition);
+					const breakpointID = await this.vice?.setBreakpoint(address, 1, 'exec', breakpoint.condition, !!breakpoint.logMessage);
 					if (breakpointID !== undefined)
 					{
 						this.breakpointsBySource[source].push(breakpointID);

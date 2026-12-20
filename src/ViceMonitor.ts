@@ -359,6 +359,7 @@ export class ViceMonitor extends EventEmitter
 	client: net.Socket | null = null;
 	connected: boolean = false;
 	running: boolean = false;
+	runStatus: EventEmitter = new EventEmitter();
 	suppressStoppedResumed: boolean = false;
 	allRegisters: Register[] = [];
 	registersByID: { [id: number]: Register } = {};
@@ -368,6 +369,7 @@ export class ViceMonitor extends EventEmitter
 	responseCallback: { [requestID: number]: (packetHeader: any, data: Buffer<ArrayBuffer>) => void } = {};
 	currentHeader?: Codec.Decoded<typeof ResponsePacketHeader>;
 	dataIn?: Buffer<ArrayBuffer>;
+	tracepoints: Set<number> = new Set<number>();
 
 	constructor()
 	{
@@ -484,15 +486,25 @@ export class ViceMonitor extends EventEmitter
 						case Response.Checkpoint:
 						{
 							const response = bin.decode(CheckpointResponsePacket, packetData);
-
-							const registerData = await this.sendCommand(Command.RegistersGet, bin.encode(RegistersGetCommandPacket, { memSpace: MemorySpace.MainMemory }));
-							this.updateCurrentRegisters(registerData);
-							this.emit('breakpoint', response.checkpoint);
+							const isTracepoint = this.tracepoints.has(response.checkpoint);
+							if (isTracepoint)
+							{
+								this.suppressStoppedResumed = true;
+							}
+							this.runStatus.once('stopped', () =>
+							{
+								this.emit('breakpoint', response.checkpoint);
+								if (isTracepoint)
+								{
+									this.sendCommand(Command.Exit);
+								}
+							});
 							break;
 						}
 
 						case Response.Stopped:
 							this.running = false;
+							this.runStatus.emit('stopped');
 							if (!this.suppressStoppedResumed)
 							{
 								this.emit('stopped');
@@ -501,6 +513,7 @@ export class ViceMonitor extends EventEmitter
 
 						case Response.Resumed:
 							this.running = true;
+							this.runStatus.emit('resumed');
 							if (!this.suppressStoppedResumed)
 							{
 								this.emit('resumed');
@@ -553,18 +566,31 @@ export class ViceMonitor extends EventEmitter
 
 	async resumeAfter(func: () => Promise<any>): Promise<any>
 	{
-		const wasRunning = this.running;
-		if (wasRunning)
+		if (this.running)
 		{
+			// Need to serialise here because stopped and resumed packets do not have request IDs so we can't tell
+			// which command caused them. This ensures that we don't have multiple overlapping commands buffered.
+
+			const hasStopped = new Promise<void>((resolve, reject) =>
+			{
+				this.runStatus.once('stopped', () => resolve());
+			});
+			const hasResumed = new Promise<void>((resolve, reject) =>
+			{
+				this.runStatus.once('resumed', () => resolve());
+			});
+
 			this.suppressStoppedResumed = true;
-			this.running = false;
-		}
-		const result = func();
-		if (wasRunning && !this.running)
-		{
+			const result = await func();
+			await hasStopped;
 			await this.sendCommand(Command.Exit);
+			await hasResumed;
+
+			return result;
+		} else
+		{
+			return func();
 		}
-		return result;
 	}
 
 	public async restart(program: string)
@@ -597,7 +623,7 @@ export class ViceMonitor extends EventEmitter
 		await this.sendCommand(Command.ExecuteUntilReturn);
 	}
 
-	public async setBreakpoint(address: number, size: number, type: 'read' | 'write' | 'readWrite' | 'exec', condition: string | undefined = undefined): Promise<number | undefined>
+	public async setBreakpoint(address: number, size: number, type: 'read' | 'write' | 'readWrite' | 'exec', condition: string | undefined = undefined, isTracePoint: boolean = false): Promise<number | undefined>
 	{
 		return this.resumeAfter(async () =>
 		{
@@ -635,12 +661,18 @@ export class ViceMonitor extends EventEmitter
 				}
 			}
 
+			if (isTracePoint)
+			{
+				this.tracepoints.add(response.checkpoint);
+			}
+
 			return response.checkpoint;
 		});
 	}
 
 	public async removeBreakpoint(breakpointID: number)
 	{
+		this.tracepoints.delete(breakpointID);
 		this.resumeAfter(async () =>
 		{
 			await this.sendCommand(Command.CheckpointDelete, bin.encode(CheckpointDeleteCommandPacket, { checkpoint: breakpointID }));
