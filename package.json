@@ -18,20 +18,33 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
-    "configuration": {
-      "title": "VICE + CA65 debugging",
-      "properties": {
-        "vice-ca65-debug.viceBinary": {
-          "type": "string",
-          "description": "Path to VICE binary"
-        },
-        "vice-ca65-debug.cpuHistory": {
-          "type": "integer",
-          "description": "Number of CPU history entries",
-          "default": 10000
+    "configuration": [
+      {
+        "title": "VICE",
+        "order": 0,
+        "properties": {
+          "vice-ca65-debug.viceBinary": {
+            "type": "string",
+            "description": "Path to VICE binary",
+            "order": 0
+          },
+          "vice-ca65-debug.viceAdditionalOptions": {
+            "type": "string",
+            "description": "Additional options to pass to VICE when launching"
+          }
+        }
+      },
+      {
+        "title": "CPU history",
+        "properties": {
+          "vice-ca65-debug.cpuHistory": {
+            "type": "integer",
+            "description": "Number of CPU history entries",
+            "default": 10000
+          }
         }
       }
-    },
+    ],
     "debuggers": [
       {
         "type": "vice-ca65",
