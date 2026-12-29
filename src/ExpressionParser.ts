@@ -1,5 +1,6 @@
 import { DebugInfo, DebugValue } from './DebugInfo.js';
 import { ViceMonitor } from './ViceMonitor.js';
+import { ValueFormat } from './ViceValue.js';
 import moo from 'moo';
 
 export interface Expression
@@ -8,6 +9,7 @@ export interface Expression
 	size: number;
 	literal: boolean;
 	array: boolean;
+	format: ValueFormat;
 }
 
 enum Operator
@@ -342,7 +344,7 @@ function pushSymbol(str: string, context: ExpressionContext)
 
 export async function parseExpression(str: string, debugInfo: DebugInfo | null, monitor: ViceMonitor | null): Promise<Expression>
 {
-	const [expr, arraySize] = str.split(',');
+	const [expr, ...options] = str.split(',');
 
 	let lexer: moo.Lexer = moo.compile({
 		WS: /[ \t]+/,
@@ -511,21 +513,37 @@ binary:
 		throw Error("invalid expression");
 	}
 
+	let format = ValueFormat.Default;
 	let type = context.operandStack[0].type;
 	let size = context.operandStack[0].size ?? 1;
 	let isArray = false;
-	if (arraySize !== undefined)
+
+	for (const opt of options)
 	{
-		const arraySizeResult = await parseExpression(arraySize, debugInfo, monitor);
-		size = arraySizeResult.value;
-		type = 'address';
-		isArray = true;
+		const trimmedOpt = opt.trim();
+		switch (trimmedOpt)
+		{
+			case "d": format = ValueFormat.Decimal; break;
+			case "x": format = ValueFormat.Hexadecimal; break;
+			case "c": format = ValueFormat.Ascii; break;
+			case "b": format = ValueFormat.Binary; break;
+			case "m": format = ValueFormat.Mixed; break;
+			default:
+			{
+				const arraySizeResult = await parseExpression(trimmedOpt, debugInfo, monitor);
+				size = arraySizeResult.value;
+				type = 'address';
+				isArray = true;
+				break;
+			}
+		}
 	}
 
 	return {
 		value: context.operandStack[0].value,
 		size: size,
 		literal: type === 'literal',
-		array: isArray
+		array: isArray,
+		format: format
 	};
 }

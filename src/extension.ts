@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
-import { ContinuedEvent, InitializedEvent, LoggingDebugSession, OutputEvent, StoppedEvent, TerminatedEvent, ThreadEvent, Variable } from '@vscode/debugadapter';
+import { ContinuedEvent, InitializedEvent, InvalidatedEvent, LoggingDebugSession, OutputEvent, StoppedEvent, TerminatedEvent, ThreadEvent, Variable } from '@vscode/debugadapter';
 import { DebugProtocol } from '@vscode/debugprotocol';
 import { DebugInfo } from './DebugInfo.js';
 import { ViceMonitor } from './ViceMonitor.js';
-import { ViceValue  } from './ViceValue.js';
+import { ValueFormat, ViceValue  } from './ViceValue.js';
 import { parseExpression, Expression } from './ExpressionParser.js';
 import { disassemble } from './Disassemble.js';
 import * as fs from 'fs';
@@ -20,7 +20,31 @@ interface VariableRef
 	name: string;
 	data: number[];
 	address: number;
+	format: ValueFormat;
 };
+
+var DEFAULT_VALUE_FORMAT: ValueFormat = ValueFormat.Default;
+
+function valueFormat(format: ValueFormat): ValueFormat
+{
+	return (format === ValueFormat.Default) ? DEFAULT_VALUE_FORMAT : format;
+}
+
+function updateDefaultValueFormat()
+{
+	const configuration = vscode.workspace.getConfiguration('vice-ca65-debug');
+	switch (configuration.get('defaultValueFormat'))
+	{
+		case "decimal": DEFAULT_VALUE_FORMAT = ValueFormat.Decimal; break;
+		case "hexadecimal": DEFAULT_VALUE_FORMAT = ValueFormat.Hexadecimal; break;
+		default: DEFAULT_VALUE_FORMAT = ValueFormat.Default; break;
+	}
+
+	if (vscode.debug.activeDebugSession)
+	{
+		vscode.debug.activeDebugSession.customRequest("invalidated");
+	}
+}
 
 class ViceCa65DebugSession extends LoggingDebugSession
 {
@@ -38,7 +62,6 @@ class ViceCa65DebugSession extends LoggingDebugSession
 	public constructor()
 	{
 		super();
-
 	}
 
 	protected override initializeRequest(response: DebugProtocol.InitializeResponse, args: DebugProtocol.InitializeRequestArguments): void
@@ -95,7 +118,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 						const expr = await parseExpression(tracepointMessage.substring(nextExpression + 1, endExpression), this.debugInfo, this.vice);
 
 						let bits = ((expr.value > 65535) || (expr.value < -32768)) ? 32 : (((expr.value > 255) || (expr.value < -128)) ? 16 :8);
-						message += new ViceValue(expr.value, bits).toString();
+						message += new ViceValue(expr.value, bits).toString(valueFormat(expr.format));
 
 						start = endExpression + 1;
 					} else
@@ -240,7 +263,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 				{
 					variables.push({
 						name: r.name,
-						value: r.value.toString(),
+						value: r.value.toString(valueFormat(ValueFormat.Default)),
 						variablesReference: 0
 					});
 				}
@@ -256,7 +279,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 			{
 				variables.push({
 					name: `${i}`,
-					value: new ViceValue(data[start + i], 8).toString(),
+					value: new ViceValue(data[start + i], 8).toString(valueFormat(this.variableRefs[args.variablesReference].format)),
 					variablesReference: 0
 				});
 			}
@@ -278,7 +301,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 				const registerIndex = newRegisters?.findIndex((x) => x.name === args.name);
 
 				response.body = {
-					value: newRegisters[registerIndex].value.toString(),
+					value: newRegisters[registerIndex].value.toString(valueFormat(ValueFormat.Default)),
 				};
 
 				this.sendResponse(response);
@@ -293,7 +316,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 			this.variableRefs[args.variablesReference].data = data;
 
 			response.body = {
-				value: new ViceValue(data[index], 8).toString()
+				value: new ViceValue(data[index], 8).toString(valueFormat(ValueFormat.Default))
 			};
 
 			this.sendResponse(response);
@@ -410,7 +433,8 @@ class ViceCa65DebugSession extends LoggingDebugSession
 						value: parseInt(breakpoint.dataId.substring(1)),
 						size: 1,
 						literal: false,
-						array: false
+						array: false,
+						format: ValueFormat.Default
 					};
 				}
 
@@ -517,7 +541,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 							n = data[0] | (data[1] << 8);
 						}
 						response.body = {
-							result: new ViceValue(n, data.length * 8).toStringWithAddress(expr.value),
+							result: new ViceValue(n, data.length * 8).toStringWithAddress(expr.value, expr.format),
 							variablesReference: 0
 						};
 					} else
@@ -531,10 +555,10 @@ class ViceCa65DebugSession extends LoggingDebugSession
 							variableRef = this.nextVariableRef++;
 						}
 
-						this.variableRefs[variableRef] = { name: args.expression, data: data, address: expr.value };
+						this.variableRefs[variableRef] = { name: args.expression, data: data, address: expr.value, format: expr.format };
 
 						response.body = {
-							result: new ViceValue(expr.value, 16).toString(),
+							result: new ViceValue(expr.value, 16).toString(ValueFormat.Mixed),
 							variablesReference: variableRef,
 							indexedVariables: data.length
 						};
@@ -550,7 +574,7 @@ class ViceCa65DebugSession extends LoggingDebugSession
 			{
 				let bits = ((expr.value > 65535) || (expr.value < -32768)) ? 32 : (((expr.value > 255) || (expr.value < -128)) ? 16 :8);
 				response.body = {
-					result: new ViceValue(expr.value, bits).toString(),
+					result: new ViceValue(expr.value, bits).toString(expr.format),
 					variablesReference: 0
 				};
 			}
@@ -695,6 +719,10 @@ class ViceCa65DebugSession extends LoggingDebugSession
 				}
 				break;
 			}
+
+			case "invalidated":
+				this.sendEvent(new InvalidatedEvent());
+				break;
 		}
 
 		this.sendResponse(response);
@@ -781,6 +809,16 @@ export function activate(context: vscode.ExtensionContext)
 		vscode.debug.activeDebugSession?.customRequest("save", arg);
 	}));
 	context.subscriptions.push(vscode.window.registerWebviewViewProvider('vice-cpu-history', new CPUHistoryProvider(context.extensionUri)));
+
+	updateDefaultValueFormat();
+
+	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e =>
+	{
+		if (e.affectsConfiguration("vice-ca65-debug.defaultValueFormat"))
+		{
+			updateDefaultValueFormat();
+		}
+	}));
 }
 
 export function deactivate() {}

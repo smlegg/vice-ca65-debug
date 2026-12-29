@@ -43,6 +43,21 @@
             "default": 10000
           }
         }
+      },
+      {
+        "title": "Variables",
+        "properties": {
+          "vice-ca65-debug.defaultValueFormat": {
+            "type": "string",
+            "enum": [
+              "mixed",
+              "decimal",
+              "hexadecimal"
+            ],
+            "default": "mixed",
+            "description": "Default value format"
+          }
+        }
       }
     ],
     "debuggers": [
