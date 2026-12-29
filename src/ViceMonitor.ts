@@ -355,28 +355,28 @@ export interface CPUHistory
 
 export class ViceMonitor extends EventEmitter
 {
-	process: ChildProcess | null = null;
-	client: net.Socket | null = null;
-	connected: boolean = false;
-	running: boolean = false;
-	runStatus: EventEmitter = new EventEmitter();
-	suppressStoppedResumed: boolean = false;
-	allRegisters: Register[] = [];
-	registersByID: { [id: number]: Register } = {};
-	registersByName: { [name: string]: Register } = {};
-	currentRegisters: { [id: number]: number } = {};
-	nextRequestID: number = 1;
-	responseCallback: { [requestID: number]: (packetHeader: any, data: Buffer<ArrayBuffer>) => void } = {};
-	currentHeader?: Codec.Decoded<typeof ResponsePacketHeader>;
-	dataIn?: Buffer<ArrayBuffer>;
-	tracepoints: Set<number> = new Set<number>();
+	private process: ChildProcess | null = null;
+	private client: net.Socket | null = null;
+	private connected: boolean = false;
+	private running: boolean = false;
+	private runStatus: EventEmitter = new EventEmitter();
+	private suppressStoppedResumed: boolean = false;
+	private allRegisters: Register[] = [];
+	private registersByID: { [id: number]: Register } = {};
+	private registersByName: { [name: string]: Register } = {};
+	private currentRegisters: { [id: number]: number } = {};
+	private nextRequestID: number = 1;
+	private responseCallback: { [requestID: number]: (packetHeader: any, data: Buffer<ArrayBuffer>) => void } = {};
+	private currentHeader?: Codec.Decoded<typeof ResponsePacketHeader>;
+	private dataIn?: Buffer<ArrayBuffer>;
+	private tracepoints: Set<number> = new Set<number>();
 
 	constructor()
 	{
 		super();
 	}
 
-	async sendCommand(type: number, data: Uint8Array | undefined = undefined): Promise<Buffer<ArrayBuffer>>
+	private async sendCommand(type: number, data: Uint8Array | undefined = undefined): Promise<Buffer<ArrayBuffer>>
 	{
 		const packetHeader = bin.encode(CommandPacketHeader, { header: 0x2, apiVersion: 0x2, length: data ? data.length : 0, requestID: this.nextRequestID, commandType: type});
 		const packet = new Uint8Array([ ...packetHeader, ...(data ? data : []) ]);
@@ -399,7 +399,7 @@ export class ViceMonitor extends EventEmitter
 		});
 	}
 
-	updateCurrentRegisters(data: Buffer<ArrayBuffer>): void
+	private updateCurrentRegisters(data: Buffer<ArrayBuffer>): void
 	{
 		const body = bin.decode(RegisterResponsePacket, data);
 		//console.log(`UPDATEREGS: ${JSON.stringify(body)}`);
@@ -409,7 +409,7 @@ export class ViceMonitor extends EventEmitter
 		}
 	}
 
-	async connect(resolve: () => void): Promise<void>
+	private async connect(resolve: () => void): Promise<void>
 	{
 		this.client = new net.Socket();
 		this.client.on('connect', async () => {
@@ -564,7 +564,7 @@ export class ViceMonitor extends EventEmitter
 		});
 	}
 
-	async resumeAfter(func: () => Promise<any>): Promise<any>
+	private async resumeAfter(func: () => Promise<any>): Promise<any>
 	{
 		if (this.running)
 		{

@@ -14,8 +14,8 @@ export interface ResolvedCPUHistory
 
 export class CPUHistoryProvider implements vscode.WebviewViewProvider
 {
-	view?: vscode.WebviewView;
-	history: ResolvedCPUHistory[] = [];
+	private view?: vscode.WebviewView;
+	private history: ResolvedCPUHistory[] = [];
 
 	constructor(private readonly extensionUri: vscode.Uri)
 	{

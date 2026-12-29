@@ -24,16 +24,16 @@ interface VariableRef
 
 class ViceCa65DebugSession extends LoggingDebugSession
 {
-	debugInfo: DebugInfo | null = null;
-	vice: ViceMonitor | null = null;
-	breakpointsBySource: {[ source: string]: number[]} = {};
-	dataBreakpoints: number[] = [];
-	variableRefs: VariableRef[] = [];
-	variableRefsByName: {[ source: string]: number} = {};
-	nextVariableRef: number = 2;
-	dataRefs: Expression[] = [];
-	temporaryDataRefs: Expression[] = [];
-	tracepoints: {[ breakpoint: number]: string} = {};
+	private debugInfo: DebugInfo | null = null;
+	private vice: ViceMonitor | null = null;
+	private breakpointsBySource: {[ source: string]: number[]} = {};
+	private dataBreakpoints: number[] = [];
+	private variableRefs: VariableRef[] = [];
+	private variableRefsByName: {[ source: string]: number} = {};
+	private nextVariableRef: number = 2;
+	private dataRefs: Expression[] = [];
+	private temporaryDataRefs: Expression[] = [];
+	private tracepoints: {[ breakpoint: number]: string} = {};
 
 	public constructor()
 	{

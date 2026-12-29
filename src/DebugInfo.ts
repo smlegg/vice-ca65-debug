@@ -76,20 +76,20 @@ export interface DebugValue
 
 export class DebugInfo
 {
-	files: string[] = [];
-	lines: DebugInfoLine[] = [];
-	modules: DebugInfoModule[] = [];
-	segments: DebugInfoSegment[] = [];
-	spans: DebugInfoSpan[] = [];
-	scopes: DebugInfoScope[] = [];
-	symbols: DebugInfoSymbol[] = [];
-	orderedSpans: AbsoluteSpan[] = [];
-	linesBySpan: {[span: number]: number[]} = {};
-	fileLines: number[][] = [];
-	labelsByName: {[name: string]: DebugInfoSymbol} = {};
-	equatesByName: {[name: string]: DebugInfoSymbol} = {};
-	orderedLabels: DebugInfoSymbol[] = [];
-	orderedEquates: DebugInfoSymbol[] = [];
+	private files: string[] = [];
+	private lines: DebugInfoLine[] = [];
+	private modules: DebugInfoModule[] = [];
+	private segments: DebugInfoSegment[] = [];
+	private spans: DebugInfoSpan[] = [];
+	private scopes: DebugInfoScope[] = [];
+	private symbols: DebugInfoSymbol[] = [];
+	private orderedSpans: AbsoluteSpan[] = [];
+	private linesBySpan: {[span: number]: number[]} = {};
+	private fileLines: number[][] = [];
+	private labelsByName: {[name: string]: DebugInfoSymbol} = {};
+	private equatesByName: {[name: string]: DebugInfoSymbol} = {};
+	private orderedLabels: DebugInfoSymbol[] = [];
+	private orderedEquates: DebugInfoSymbol[] = [];
 
 	public constructor(fileName: string)
 	{
