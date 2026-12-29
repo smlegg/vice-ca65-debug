@@ -230,7 +230,7 @@ async function reduceByPrecedence(op: Operator, context: ExpressionContext)
 	while (context.operatorStack.length)
 	{
 		const stackOp = context.operatorStack[context.operatorStack.length - 1];
-		if (stackOp === Operator.Parenthesis)
+		if (stackOp === Operator.Parenthesis || stackOp === Operator.Subscript)
 		{
 			break;
 		}
